@@ -1,0 +1,99 @@
+name: Bench Script A
+
+on:
+  workflow_dispatch:
+
+jobs:
+  node-tsx:
+    name: Node + tsx first
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Install tsx runner
+        run: npm install --global tsx
+
+      - name: Run benchmark
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          command=(tsx script.ts benchmark-input)
+
+          printf '== Node + tsx output ==\n'
+          "${command[@]}" | tee node-output.txt
+
+          printf '\n== Node + tsx warmup ==\n'
+          "${command[@]}" > /tmp/node-warmup-output.txt
+
+          printf '\n== Node + tsx runs ==\n'
+          for run in 1 2 3 4 5; do
+            start_ns="$(date +%s%N)"
+            "${command[@]}" > "/tmp/node-run-${run}.txt"
+            end_ns="$(date +%s%N)"
+            elapsed_ms="$(((end_ns - start_ns) / 1000000))"
+
+            cmp -s node-output.txt "/tmp/node-run-${run}.txt"
+            printf 'run %s: %s ms\n' "$run" "$elapsed_ms"
+          done
+
+      - name: Upload expected output
+        uses: actions/upload-artifact@v4
+        with:
+          name: expected-script-output
+          path: node-output.txt
+          if-no-files-found: error
+
+  bun:
+    name: Bun second
+    runs-on: ubuntu-latest
+    needs: node-tsx
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          no-cache: true
+
+      - name: Download expected output
+        uses: actions/download-artifact@v4
+        with:
+          name: expected-script-output
+
+      - name: Run benchmark and compare output
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          command=(bun script.ts benchmark-input)
+
+          printf '== Bun output ==\n'
+          "${command[@]}" | tee bun-output.txt
+
+          printf '\n== Output comparison ==\n'
+          diff -u node-output.txt bun-output.txt
+
+          printf '\n== Bun warmup ==\n'
+          "${command[@]}" > /tmp/bun-warmup-output.txt
+
+          printf '\n== Bun runs ==\n'
+          for run in 1 2 3 4 5; do
+            start_ns="$(date +%s%N)"
+            "${command[@]}" > "/tmp/bun-run-${run}.txt"
+            end_ns="$(date +%s%N)"
+            elapsed_ms="$(((end_ns - start_ns) / 1000000))"
+
+            cmp -s bun-output.txt "/tmp/bun-run-${run}.txt"
+            printf 'run %s: %s ms\n' "$run" "$elapsed_ms"
+          done
